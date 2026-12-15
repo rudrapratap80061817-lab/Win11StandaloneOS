@@ -16,11 +16,11 @@ object RootEngine {
 
     fun runSu(cmd: String): Pair<Int, String> {
         return try {
-            val p = ProcessBuilder("su", "-mm", "-c", cmd).redirectErrorStream(true).start()
+            val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().readText()
             val code = p.waitFor()
             if (code != 0 && (out.contains("unknown", true) || out.contains("invalid", true) || out.contains("usage", true))) {
-                val p2 = ProcessBuilder("su", "-mm", "-c", cmd).redirectErrorStream(true).start()
+                val p2 = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
                 val out2 = p2.inputStream.bufferedReader().readText()
                 return Pair(p2.waitFor(), out2.trim())
             }
@@ -45,7 +45,7 @@ object RootEngine {
     fun startQemu(isoPath: String, ramMb: Int, cpuCores: Int, loadSnapshot: Boolean): Pair<Boolean, String> {
         val snapArg = if (loadSnapshot) "-loadvm quickboot" else ""
         val cmd = buildString {
-            append("pkill -9 -f '[q]emu-system-aarch64' 2>/dev/null || true; ")
+            append("killall -9 qemu-system-aarch64 2>/dev/null || true; ")
             append("rm -f $LOG_PATH $PID_PATH; ")
             append("sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; ")
             append("export LD_LIBRARY_PATH=$ENGINE_DIR/lib:/data/data/com.termux/files/usr/lib; ")
@@ -81,7 +81,7 @@ object RootEngine {
 
     fun stopQemu() {
         sendMonitorCmd("quit")
-        runSu("pkill -9 -f '[q]emu-system-aarch64' 2>/dev/null || true; rm -f $PID_PATH")
+        runSu("killall -9 qemu-system-aarch64 2>/dev/null || true; rm -f $PID_PATH")
     }
 
     fun sendMonitorCmd(cmd: String): Boolean {
