@@ -48,7 +48,7 @@ object RootEngine {
             append("$ENGINE_DIR/bin/qemu-system-aarch64 ")
             append("-L $ENGINE_DIR/share/qemu ")
             append("-M virt ")
-            append("-accel tcg,thread=multi,tb-size=256 ")
+            append("-accel tcg,thread=multi,tb-size=128 ")
             append("-cpu max,pauth-impdef=on ")
             append("-smp $cpuCores -m $ramMb ")
             append("-bios $UEFI_PATH ")

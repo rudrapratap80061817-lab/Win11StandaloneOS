@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
 
         spRam = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("3072 MB (Safe - Recommended)", "3584 MB", "4096 MB"))
+                listOf("2048 MB (Ultra-Safe Min)", "2560 MB (Safe)", "3072 MB (Max)"))
         }
         root.addView(spRam)
 
@@ -165,9 +165,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun launchVm(snap: Boolean) {
         val ram = when (spRam.selectedItemPosition) {
-            1 -> 3584
-            2 -> 4096
-            else -> 3072
+            1 -> 2560
+            2 -> 3072
+            else -> 2048
         }
         val i = Intent(this, VmForegroundService::class.java).apply {
             action = VmForegroundService.ACTION_START
