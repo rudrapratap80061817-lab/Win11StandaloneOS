@@ -16,9 +16,14 @@ object RootEngine {
 
     fun runSu(cmd: String): Pair<Int, String> {
         return try {
-            val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+            val p = ProcessBuilder("su", "-mm", "-c", cmd).redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().readText()
             val code = p.waitFor()
+            if (code != 0 && (out.contains("unknown", true) || out.contains("invalid", true) || out.contains("usage", true))) {
+                val p2 = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+                val out2 = p2.inputStream.bufferedReader().readText()
+                return Pair(p2.waitFor(), out2.trim())
+            }
             Pair(code, out.trim())
         } catch (e: Exception) {
             Pair(-1, e.message ?: "su failed")
@@ -43,10 +48,10 @@ object RootEngine {
             append("pkill -9 -f '[q]emu-system-aarch64' 2>/dev/null || true; ")
             append("rm -f $LOG_PATH $PID_PATH; ")
             append("sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; ")
-            append("export LD_LIBRARY_PATH=$ENGINE_DIR/lib; ")
+            append("export LD_LIBRARY_PATH=$ENGINE_DIR/lib:/data/data/com.termux/files/usr/lib; ")
             append("export QEMU_AUDIO_DRV=none; ")
             append("VIO=''; [ -f $VIRTIO_PATH ] && VIO='-device usb-storage,drive=vio -drive if=none,id=vio,format=raw,media=cdrom,file=$VIRTIO_PATH'; ")
-            append("nohup $ENGINE_DIR/bin/qemu-system-aarch64 ")
+            append("$ENGINE_DIR/bin/qemu-system-aarch64 ")
             append("-L $ENGINE_DIR/share/qemu ")
             append("-M virt ")
             append("-accel tcg,thread=multi,tb-size=256 ")
@@ -63,7 +68,7 @@ object RootEngine {
             append("\$VIO $snapArg ")
             append("-vnc 127.0.0.1:0 ")
             append("-monitor tcp:127.0.0.1:$MONITOR_PORT,server,nowait ")
-            append("> $LOG_PATH 2>&1 & ")
+            append("</dev/null >$LOG_PATH 2>&1 & ")
             append("QPID=\$!; echo \$QPID > $PID_PATH; ")
             append("renice -n -15 -p \$QPID 2>/dev/null || true; ")
             append("echo -1000 > /proc/\$QPID/oom_score_adj 2>/dev/null || true; ")
