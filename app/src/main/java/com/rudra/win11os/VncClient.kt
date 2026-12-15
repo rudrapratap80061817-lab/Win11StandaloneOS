@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.Executors
 
 class VncClient(
     private val host: String = "127.0.0.1",
@@ -16,10 +17,13 @@ class VncClient(
     private var socket: Socket? = null
     private var out: BufferedOutputStream? = null
     private val writeLock = Any()
+    private val inputExec = Executors.newSingleThreadExecutor()
 
     @Volatile var fbWidth = 800
     @Volatile var fbHeight = 600
     private var bitmap: Bitmap? = null
+    private var rawBuf = ByteArray(0)
+    private var pixelBuf = IntArray(0)
 
     fun start() {
         running = true
@@ -37,26 +41,16 @@ class VncClient(
 
                     val ver = ByteArray(12)
                     dis.readFully(ver)
-                    synchronized(writeLock) {
-                        bos.write("RFB 003.008\n".toByteArray())
-                        bos.flush()
-                    }
+                    synchronized(writeLock) { bos.write("RFB 003.008\n".toByteArray()); bos.flush() }
 
                     val numSec = dis.readUnsignedByte()
                     if (numSec == 0) throw Exception("Server rejected")
                     val secTypes = ByteArray(numSec)
                     dis.readFully(secTypes)
-                    synchronized(writeLock) {
-                        bos.write(1)
-                        bos.flush()
-                    }
-                    val secRes = dis.readInt()
-                    if (secRes != 0) throw Exception("Auth failed")
+                    synchronized(writeLock) { bos.write(1); bos.flush() }
+                    if (dis.readInt() != 0) throw Exception("Auth failed")
 
-                    synchronized(writeLock) {
-                        bos.write(1)
-                        bos.flush()
-                    }
+                    synchronized(writeLock) { bos.write(1); bos.flush() }
 
                     fbWidth = dis.readUnsignedShort()
                     fbHeight = dis.readUnsignedShort()
@@ -72,8 +66,7 @@ class VncClient(
 
                     var frames = 0L
                     while (running) {
-                        val msgType = dis.readUnsignedByte()
-                        when (msgType) {
+                        when (dis.readUnsignedByte()) {
                             0 -> {
                                 dis.readUnsignedByte()
                                 val numRects = dis.readUnsignedShort()
@@ -92,22 +85,23 @@ class VncClient(
                                         onStatus("Live ${fbWidth}x${fbHeight}")
                                     } else if (enc == 0) {
                                         val count = rw * rh
-                                        val raw = ByteArray(count * 4)
-                                        dis.readFully(raw)
-                                        val pixels = IntArray(count)
+                                        val neededBytes = count * 4
+                                        if (rawBuf.size < neededBytes) rawBuf = ByteArray(neededBytes)
+                                        if (pixelBuf.size < count) pixelBuf = IntArray(count)
+                                        dis.readFully(rawBuf, 0, neededBytes)
                                         var idx = 0
                                         var p = 0
                                         while (p < count) {
-                                            val b = raw[idx].toInt() and 0xFF
-                                            val g = raw[idx + 1].toInt() and 0xFF
-                                            val r = raw[idx + 2].toInt() and 0xFF
-                                            pixels[p] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                                            val b = rawBuf[idx].toInt() and 0xFF
+                                            val g = rawBuf[idx + 1].toInt() and 0xFF
+                                            val r = rawBuf[idx + 2].toInt() and 0xFF
+                                            pixelBuf[p] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                                             idx += 4
                                             p++
                                         }
                                         val bmp = bitmap
                                         if (bmp != null && rx + rw <= bmp.width && ry + rh <= bmp.height) {
-                                            bmp.setPixels(pixels, 0, rw, rx, ry, rw, rh)
+                                            bmp.setPixels(pixelBuf, 0, rw, rx, ry, rw, rh)
                                         }
                                     }
                                 }
@@ -119,8 +113,7 @@ class VncClient(
                             1 -> {
                                 dis.readUnsignedByte()
                                 dis.readUnsignedShort()
-                                val count = dis.readUnsignedShort()
-                                skipExact(dis, count * 6)
+                                skipExact(dis, dis.readUnsignedShort() * 6)
                             }
                             2 -> {}
                             3 -> {
@@ -132,7 +125,7 @@ class VncClient(
                         }
                     }
                 } catch (_: Exception) {
-                    onStatus(if (VmState.isRunning) "Waiting for Display..." else "VM Stopped")
+                    onStatus(if (VmState.isRunning) "Reconnecting Display..." else "VM Stopped")
                     try { socket?.close() } catch (_: Exception) {}
                     try { Thread.sleep(1500) } catch (_: Exception) { break }
                 }
@@ -142,6 +135,7 @@ class VncClient(
 
     fun stop() {
         running = false
+        inputExec.shutdownNow()
         try { socket?.close() } catch (_: Exception) {}
     }
 
@@ -157,31 +151,23 @@ class VncClient(
 
     private fun sendSetPixelFormat() {
         val msg = byteArrayOf(
-            0, 0, 0, 0,
-            32, 24, 0, 1,
+            0, 0, 0, 0, 32, 24, 0, 1,
             0, 255.toByte(), 0, 255.toByte(), 0, 255.toByte(),
-            16, 8, 0,
-            0, 0, 0
+            16, 8, 0, 0, 0, 0
         )
         synchronized(writeLock) { out?.write(msg); out?.flush() }
     }
 
     private fun sendSetEncodings() {
-        val msg = byteArrayOf(
-            2, 0, 0, 2,
-            0, 0, 0, 0,
-            (-1).toByte(), (-1).toByte(), (-1).toByte(), 33
-        )
+        val msg = byteArrayOf(2, 0, 0, 2, 0, 0, 0, 0, (-1).toByte(), (-1).toByte(), (-1).toByte(), 33)
         synchronized(writeLock) { out?.write(msg); out?.flush() }
     }
 
     private fun sendUpdateRequest(inc: Boolean, x: Int, y: Int, w: Int, h: Int) {
         val msg = byteArrayOf(
             3, if (inc) 1 else 0,
-            (x shr 8).toByte(), x.toByte(),
-            (y shr 8).toByte(), y.toByte(),
-            (w shr 8).toByte(), w.toByte(),
-            (h shr 8).toByte(), h.toByte()
+            (x shr 8).toByte(), x.toByte(), (y shr 8).toByte(), y.toByte(),
+            (w shr 8).toByte(), w.toByte(), (h shr 8).toByte(), h.toByte()
         )
         synchronized(writeLock) { out?.write(msg); out?.flush() }
     }
@@ -189,24 +175,22 @@ class VncClient(
     fun sendPointer(x: Int, y: Int, mask: Int) {
         val cx = x.coerceIn(0, maxOf(0, fbWidth - 1))
         val cy = y.coerceIn(0, maxOf(0, fbHeight - 1))
-        val msg = byteArrayOf(
-            5, mask.toByte(),
-            (cx shr 8).toByte(), cx.toByte(),
-            (cy shr 8).toByte(), cy.toByte()
-        )
-        Thread {
+        val msg = byteArrayOf(5, mask.toByte(), (cx shr 8).toByte(), cx.toByte(), (cy shr 8).toByte(), cy.toByte())
+        inputExec.execute {
             try { synchronized(writeLock) { out?.write(msg); out?.flush() } } catch (_: Exception) {}
-        }.start()
+        }
     }
 
     fun sendKey(keysym: Int, down: Boolean) {
         val msg = byteArrayOf(
             4, if (down) 1 else 0, 0, 0,
-            (keysym shr 24).toByte(), (keysym shr 16).toByte(),
-            (keysym shr 8).toByte(), keysym.toByte()
+            (keysym shr 24).toByte(), (keysym shr 16).toByte(), (keysym shr 8).toByte(), keysym.toByte()
         )
-        Thread {
-            try { synchronized(writeLock) { out?.write(msg); out?.flush() } } catch (_: Exception) {}
-        }.start()
+        inputExec.execute {
+            try {
+                synchronized(writeLock) { out?.write(msg); out?.flush() }
+                if (down) Thread.sleep(30)
+            } catch (_: Exception) {}
+        }
     }
 }

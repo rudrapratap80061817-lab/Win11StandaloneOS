@@ -18,13 +18,7 @@ object RootEngine {
         return try {
             val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().readText()
-            val code = p.waitFor()
-            if (code != 0 && (out.contains("unknown", true) || out.contains("invalid", true) || out.contains("usage", true))) {
-                val p2 = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-                val out2 = p2.inputStream.bufferedReader().readText()
-                return Pair(p2.waitFor(), out2.trim())
-            }
-            Pair(code, out.trim())
+            Pair(p.waitFor(), out.trim())
         } catch (e: Exception) {
             Pair(-1, e.message ?: "su failed")
         }
@@ -43,9 +37,9 @@ object RootEngine {
     }
 
     fun startQemu(isoPath: String, ramMb: Int, cpuCores: Int, loadSnapshot: Boolean): Pair<Boolean, String> {
+        if (readStats().first) return Pair(true, "STARTED_PID=EXISTING")
         val snapArg = if (loadSnapshot) "-loadvm quickboot" else ""
         val cmd = buildString {
-            append("true; ")
             append("rm -f $LOG_PATH $PID_PATH; ")
             append("sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; ")
             append("export LD_LIBRARY_PATH=$ENGINE_DIR/lib:/data/data/com.termux/files/usr/lib; ")

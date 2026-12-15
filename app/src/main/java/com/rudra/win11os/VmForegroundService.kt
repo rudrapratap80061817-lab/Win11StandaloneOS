@@ -34,9 +34,14 @@ class VmForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopVmAndSelf()
+            monitorRunning = false
+            VmState.isRunning = false
+            Thread { RootEngine.stopQemu() }.start()
+            cleanupSelf()
             return START_NOT_STICKY
         }
+
+        if (monitorRunning) return START_NOT_STICKY
 
         val iso = intent?.getStringExtra(EXTRA_ISO) ?: RootEngine.DEFAULT_ISO
         val ram = intent?.getIntExtra(EXTRA_RAM, 3072) ?: 3072
@@ -59,18 +64,18 @@ class VmForegroundService : Service() {
         VmState.etaText = "Calculating..."
         VmState.lastError = ""
         VmState.elapsedSec = 0
-        VmState.vncFrames = 0
 
         monitorRunning = true
         Thread {
-            val (ok, msg) = if (RootEngine.readStats().first) Pair(true, "ALREADY_RUNNING") else RootEngine.startQemu(iso, ram, cores, snap)
+            val (ok, msg) = RootEngine.startQemu(iso, ram, cores, snap)
             if (!ok) {
                 VmState.isRunning = false
                 VmState.phase = "Failed to start"
                 VmState.lastError = msg
                 VmState.etaText = "Error"
                 updateNotification("VM Failed: check log")
-                stopSelf()
+                monitorRunning = false
+                cleanupSelf()
                 return@Thread
             }
 
@@ -78,60 +83,66 @@ class VmForegroundService : Service() {
             var unpackDoneSec = -1L
             val targetUnpackMb = 740L
             val kernelInitSec = 150L
+            var downCount = 0
 
             while (monitorRunning) {
                 val sec = (System.currentTimeMillis() - startMs) / 1000L
                 VmState.elapsedSec = sec
 
-                if (!snap && sec in 5..45 && sec % 2L == 0L) {
+                if (!snap && sec in 5..45) {
                     RootEngine.sendMonitorCmd("sendkey ret")
                 }
 
                 val (up, readMb, ramMb) = RootEngine.readStats()
                 if (!up) {
-                    VmState.isRunning = false
-                    VmState.phase = "VM Stopped"
-                    VmState.lastError = RootEngine.readLogTail()
-                    VmState.etaText = "Stopped"
-                    break
-                }
-
-                VmState.readMb = readMb
-                VmState.ramMb = ramMb
-
-                if (snap) {
-                    val pct = minOf(100, (sec * 100 / 12).toInt())
-                    VmState.progressPct = pct
-                    VmState.phase = if (pct < 100) "Resuming Snapshot..." else "Windows Ready!"
-                    val left = maxOf(0L, 12L - sec)
-                    VmState.etaText = if (left > 0) "~${left}s left" else "Ready!"
-                } else if (readMb < targetUnpackMb) {
-                    val unpackPct = (readMb * 65 / targetUnpackMb).toInt().coerceIn(5, 65)
-                    VmState.progressPct = unpackPct
-                    VmState.phase = "Unpacking boot.wim (${readMb}/${targetUnpackMb} MB)"
-                    val rate = if (sec > 3 && readMb > 50) readMb.toDouble() / sec.toDouble() else 12.0
-                    val remUnpack = ((targetUnpackMb - readMb) / maxOf(rate, 2.0)).toLong()
-                    val totalRem = remUnpack + kernelInitSec
-                    VmState.etaText = formatEta(totalRem)
-                } else {
-                    if (unpackDoneSec < 0) unpackDoneSec = sec
-                    val kElapsed = sec - unpackDoneSec
-                    val kPct = 65 + (kElapsed * 35 / kernelInitSec).toInt().coerceIn(0, 35)
-                    VmState.progressPct = kPct
-                    val rem = maxOf(0L, kernelInitSec - kElapsed)
-                    if (rem > 0) {
-                        VmState.phase = "Starting Windows Kernel & Setup..."
-                        VmState.etaText = formatEta(rem)
-                    } else {
-                        VmState.phase = "Windows Setup Active"
-                        VmState.etaText = "Ready!"
+                    downCount++
+                    if (downCount >= 3) {
+                        VmState.isRunning = false
+                        VmState.phase = "VM Stopped"
+                        VmState.lastError = RootEngine.readLogTail()
+                        VmState.etaText = "Stopped"
+                        break
                     }
+                } else {
+                    downCount = 0
+                    VmState.readMb = readMb
+                    VmState.ramMb = ramMb
+
+                    if (snap) {
+                        val pct = minOf(100, (sec * 100 / 12).toInt())
+                        VmState.progressPct = pct
+                        VmState.phase = if (pct < 100) "Resuming Snapshot..." else "Windows Ready!"
+                        val left = maxOf(0L, 12L - sec)
+                        VmState.etaText = if (left > 0) "~${left}s left" else "Ready!"
+                    } else if (readMb < targetUnpackMb) {
+                        val unpackPct = (readMb * 65 / targetUnpackMb).toInt().coerceIn(5, 65)
+                        VmState.progressPct = unpackPct
+                        VmState.phase = "Unpacking boot.wim (${readMb}/${targetUnpackMb} MB)"
+                        val rate = if (sec > 3 && readMb > 50) readMb.toDouble() / sec.toDouble() else 12.0
+                        val remUnpack = ((targetUnpackMb - readMb) / maxOf(rate, 2.0)).toLong()
+                        VmState.etaText = formatEta(remUnpack + kernelInitSec)
+                    } else {
+                        if (unpackDoneSec < 0) unpackDoneSec = sec
+                        val kElapsed = sec - unpackDoneSec
+                        val kPct = 65 + (kElapsed * 35 / kernelInitSec).toInt().coerceIn(0, 35)
+                        VmState.progressPct = kPct
+                        val rem = maxOf(0L, kernelInitSec - kElapsed)
+                        if (rem > 0) {
+                            VmState.phase = "Starting Windows Kernel & Setup..."
+                            VmState.etaText = formatEta(rem)
+                        } else {
+                            VmState.phase = "Windows Active"
+                            VmState.etaText = "Ready!"
+                        }
+                    }
+                    updateNotification("${VmState.progressPct}% • ${VmState.phase} • RAM ${VmState.ramMb}MB")
                 }
 
-                updateNotification("${VmState.progressPct}% • ${VmState.phase} • ${VmState.etaText}")
-                try { Thread.sleep(1000) } catch (_: Exception) { break }
+                val sleepMs = if (sec < 50) 2000L else 4000L
+                try { Thread.sleep(sleepMs) } catch (_: Exception) { break }
             }
-            stopVmAndSelf()
+            monitorRunning = false
+            cleanupSelf()
         }.start()
 
         return START_NOT_STICKY
@@ -153,7 +164,7 @@ class VmForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Win11 OS v2 (Anti-Crash Active)")
+            .setContentTitle("Win11 OS v2.1 (Protected)")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
@@ -166,10 +177,7 @@ class VmForegroundService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
     }
 
-    private fun stopVmAndSelf() {
-        monitorRunning = false
-        VmState.isRunning = false
-        Thread { RootEngine.stopQemu() }.start()
+    private fun cleanupSelf() {
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
