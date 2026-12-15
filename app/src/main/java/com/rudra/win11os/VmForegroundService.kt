@@ -63,7 +63,7 @@ class VmForegroundService : Service() {
 
         monitorRunning = true
         Thread {
-            val (ok, msg) = RootEngine.startQemu(iso, ram, cores, snap)
+            val (ok, msg) = if (RootEngine.readStats().first) Pair(true, "ALREADY_RUNNING") else RootEngine.startQemu(iso, ram, cores, snap)
             if (!ok) {
                 VmState.isRunning = false
                 VmState.phase = "Failed to start"
@@ -134,7 +134,7 @@ class VmForegroundService : Service() {
             stopVmAndSelf()
         }.start()
 
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun formatEta(sec: Long): String {

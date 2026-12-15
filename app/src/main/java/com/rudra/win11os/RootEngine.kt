@@ -45,7 +45,7 @@ object RootEngine {
     fun startQemu(isoPath: String, ramMb: Int, cpuCores: Int, loadSnapshot: Boolean): Pair<Boolean, String> {
         val snapArg = if (loadSnapshot) "-loadvm quickboot" else ""
         val cmd = buildString {
-            append("killall -9 qemu-system-aarch64 2>/dev/null || true; ")
+            append("true; ")
             append("rm -f $LOG_PATH $PID_PATH; ")
             append("sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; ")
             append("export LD_LIBRARY_PATH=$ENGINE_DIR/lib:/data/data/com.termux/files/usr/lib; ")
@@ -66,7 +66,7 @@ object RootEngine {
             append("-device usb-storage,drive=winiso -drive if=none,id=winiso,format=raw,media=cdrom,cache=writeback,aio=threads,file=$isoPath ")
             append("-device usb-storage,drive=bypass -drive if=none,id=bypass,format=raw,file=fat:rw:$BYPASS_DIR ")
             append("\$VIO $snapArg ")
-            append("-vnc 127.0.0.1:0 ")
+            append("-vnc 127.0.0.1:0,share=force-shared ")
             append("-monitor tcp:127.0.0.1:$MONITOR_PORT,server,nowait ")
             append("</dev/null >$LOG_PATH 2>&1 & ")
             append("QPID=\$!; echo \$QPID > $PID_PATH; ")
