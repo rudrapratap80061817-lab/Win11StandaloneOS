@@ -20,7 +20,7 @@ object RootEngine {
             val out = p.inputStream.bufferedReader().readText()
             val code = p.waitFor()
             if (code != 0 && (out.contains("unknown", true) || out.contains("invalid", true) || out.contains("usage", true))) {
-                val p2 = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+                val p2 = ProcessBuilder("su", "-mm", "-c", cmd).redirectErrorStream(true).start()
                 val out2 = p2.inputStream.bufferedReader().readText()
                 return Pair(p2.waitFor(), out2.trim())
             }
