@@ -61,7 +61,7 @@ object RootEngine {
             append("-boot menu=on ")
             append("-device ramfb ")
             append("-device qemu-xhci -device usb-kbd -device usb-tablet ")
-            append("-netdev user,id=net0 -device e1000e,netdev=net0 ")
+            append("-netdev user,id=net0 -device virtio-net-pci,netdev=net0 ")
             append("-drive file=$DISK_PATH,if=virtio,format=qcow2,cache=unsafe,aio=threads ")
             append("-device usb-storage,drive=winiso -drive if=none,id=winiso,format=raw,media=cdrom,cache=writeback,aio=threads,file=$isoPath ")
             append("-device usb-storage,drive=bypass -drive if=none,id=bypass,format=raw,file=fat:rw:$BYPASS_DIR ")

@@ -76,7 +76,7 @@ class VmForegroundService : Service() {
 
             val startMs = System.currentTimeMillis()
             var unpackDoneSec = -1L
-            val targetUnpackMb = 845L
+            val targetUnpackMb = 740L
             val kernelInitSec = 150L
 
             while (monitorRunning) {
