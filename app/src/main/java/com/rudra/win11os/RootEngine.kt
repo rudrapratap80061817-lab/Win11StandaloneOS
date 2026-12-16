@@ -27,7 +27,7 @@ object RootEngine {
     fun hasRoot(): Boolean = runSu("id").second.contains("uid=0")
 
     fun isEngineReady(): Boolean {
-        val r = runSu("[ -x $ENGINE_DIR/bin/qemu-system-aarch64 ] && [ -f $UEFI_PATH ] && echo OK")
+        val r = runSu("[ -x $ENGINE_DIR/bin/nice -n -20 qemu-system-aarch64 ] && [ -f $UEFI_PATH ] && echo OK")
         return r.second.contains("OK")
     }
 
@@ -45,10 +45,10 @@ object RootEngine {
             append("export LD_LIBRARY_PATH=$ENGINE_DIR/lib:/data/data/com.termux/files/usr/lib; ")
             append("export QEMU_AUDIO_DRV=none; ")
             append("VIO=''; [ -f $VIRTIO_PATH ] && VIO='-device usb-storage,drive=vio -drive if=none,id=vio,format=raw,media=cdrom,file=$VIRTIO_PATH'; ")
-            append("$ENGINE_DIR/bin/qemu-system-aarch64 ")
+            append("$ENGINE_DIR/bin/nice -n -20 qemu-system-aarch64 ")
             append("-L $ENGINE_DIR/share/qemu ")
             append("-M virt ")
-            append("-accel tcg,thread=multi,tb-size=128 ")
+            append("-accel tcg,thread=multi,tb-size=512 ")
             append("-cpu max,pauth-impdef=on ")
             append("-smp $cpuCores -m $ramMb ")
             append("-bios $UEFI_PATH ")
@@ -75,7 +75,7 @@ object RootEngine {
 
     fun stopQemu() {
         sendMonitorCmd("quit")
-        runSu("killall -9 qemu-system-aarch64 2>/dev/null || true; rm -f $PID_PATH")
+        runSu("killall -9 nice -n -20 qemu-system-aarch64 2>/dev/null || true; rm -f $PID_PATH")
     }
 
     fun sendMonitorCmd(cmd: String): Boolean {
