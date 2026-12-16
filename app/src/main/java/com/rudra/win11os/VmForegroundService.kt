@@ -45,7 +45,7 @@ class VmForegroundService : Service() {
 
         val iso = intent?.getStringExtra(EXTRA_ISO) ?: RootEngine.DEFAULT_ISO
         val ram = intent?.getIntExtra(EXTRA_RAM, 3072) ?: 3072
-        val cores = intent?.getIntExtra(EXTRA_CORES, 4) ?: 4
+        val cores = 8
         val snap = intent?.getBooleanExtra(EXTRA_SNAP, false) ?: false
 
         val notif = buildNotification("Starting Win11 Engine...")

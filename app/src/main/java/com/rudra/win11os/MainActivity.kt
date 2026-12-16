@@ -167,7 +167,7 @@ class MainActivity : AppCompatActivity() {
         val ram = when (spRam.selectedItemPosition) {
             1 -> 2560
             2 -> 3072
-            else -> 2048
+            else -> 2560
         }
         val i = Intent(this, VmForegroundService::class.java).apply {
             action = VmForegroundService.ACTION_START

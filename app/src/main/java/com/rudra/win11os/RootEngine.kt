@@ -5,7 +5,7 @@ import java.net.Socket
 object RootEngine {
     const val ENGINE_DIR = "/data/local/tmp/win11_engine"
     const val BYPASS_DIR = "$ENGINE_DIR/bypass"
-    const val DISK_PATH = "$ENGINE_DIR/win11.qcow2"
+    const val DISK_PATH = "$ENGINE_DIR/win11.img"
     const val VIRTIO_PATH = "$ENGINE_DIR/virtio-win.iso"
     const val UEFI_PATH = "$ENGINE_DIR/edk2-aarch64-code.fd"
     const val LOG_PATH = "$ENGINE_DIR/qemu.log"
@@ -56,9 +56,9 @@ object RootEngine {
             append("-device ramfb ")
             append("-device qemu-xhci -device usb-kbd -device usb-tablet ")
             append("-netdev user,id=net0 -device virtio-net-pci,netdev=net0 ")
-            append("-drive file=$DISK_PATH,if=virtio,format=qcow2,cache=unsafe,aio=threads ")
-            append("-device usb-storage,drive=winiso -drive if=none,id=winiso,format=raw,media=cdrom,cache=writeback,aio=threads,file=$isoPath ")
-            append("-device usb-storage,drive=bypass -drive if=none,id=bypass,format=raw,file=fat:rw:$BYPASS_DIR ")
+            append("-drive file=$DISK_PATH,if=virtio,format=raw,cache=unsafe,aio=threads ")
+            append("-device virtio-scsi-pci,id=scsi0 -device scsi-cd,bus=scsi0.0,drive=winiso -drive if=none,id=winiso,format=raw,media=cdrom,cache=unsafe,aio=threads,file=$isoPath ")
+            append("-device usb-storage,drive=bypass -drive if=none,id=bypass,format=raw,readonly=on,file=fat:ro:$BYPASS_DIR ")
             append("\$VIO $snapArg ")
             append("-vnc 127.0.0.1:0,share=force-shared ")
             append("-monitor tcp:127.0.0.1:$MONITOR_PORT,server,nowait ")
